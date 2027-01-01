@@ -107,6 +107,11 @@ fn cari_di_bin(nama: &str) -> Option<PathBuf> {
 /// `None` kalau ffmpeg tidak tersedia atau header tidak memuat durasi;
 /// pemanggil dapat melanjutkan tanpa menolak video.
 pub fn durasi_dari_masukan(masukan: &[u8]) -> Option<f64> {
+    // WAV/OGG dibaca dari header sendiri: pipe ffmpeg melaporkan
+    // `Duration: N/A` untuk keduanya, dan runner tanpa ffmpeg tetap bisa.
+    if let Some(detik) = durasi_wav(masukan).or_else(|| durasi_ogg(masukan)) {
+        return Some(detik);
+    }
     // Tanpa berkas keluaran ffmpeg membaca header lalu gagal, dan
     // stderr-nya memuat baris `Duration:`.
     let teks = match jalankan_dengan_masukan(&["-hide_banner", "-i", "pipe:0"], masukan) {
@@ -166,6 +171,79 @@ pub fn durasi_dari_masukan(masukan: &[u8]) -> Option<f64> {
         Err(stderr) => stderr,
     };
     parse_durasi_ffmpeg(&teks)
+}
+
+/// Durasi WAV dari chunk `fmt ` (byte_rate) dan ukuran chunk `data`.
+fn durasi_wav(data: &[u8]) -> Option<f64> {
+    if data.len() < 44 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut byte_rate = None;
+    let mut pos = 12usize;
+    while pos + 8 <= data.len() {
+        let id = &data[pos..pos + 4];
+        let ukuran = u32::from_le_bytes(data[pos + 4..pos + 8].try_into().ok()?) as usize;
+        let isi = pos + 8;
+        if id == b"fmt " && isi + 12 <= data.len() {
+            byte_rate = Some(u32::from_le_bytes(data[isi + 8..isi + 12].try_into().ok()?));
+        } else if id == b"data" {
+            let rate = byte_rate.filter(|&r| r > 0)?;
+            if ukuran == u32::MAX as usize {
+                return None;
+            }
+            // Ukuran chunk bisa melebihi potongan yang diterima; pakai
+            // yang terkecil supaya durasi tidak mengada-ada.
+            let tersedia = data.len().saturating_sub(isi);
+            return Some(ukuran.min(tersedia) as f64 / rate as f64);
+        }
+        pos = isi.checked_add(ukuran + (ukuran & 1))?;
+    }
+    None
+}
+
+/// Durasi OGG dari granule position halaman terakhir dibagi sample rate
+/// header Vorbis, atau 48 kHz tetap untuk Opus.
+fn durasi_ogg(data: &[u8]) -> Option<f64> {
+    if !data.starts_with(b"OggS") {
+        return None;
+    }
+    let rate = if let Some(i) = data.windows(7).position(|w| w == b"\x01vorbis") {
+        u32::from_le_bytes(data.get(i + 12..i + 16)?.try_into().ok()?)
+    } else if data.windows(8).any(|w| w == b"OpusHead") {
+        48_000
+    } else {
+        return None;
+    };
+    if rate == 0 {
+        return None;
+    }
+    let mut granule_terakhir = None;
+    let mut pos = 0usize;
+    while let Some(rel) = data[pos..].windows(4).position(|w| w == b"OggS") {
+        let awal = pos + rel;
+        if awal + 27 > data.len() {
+            break;
+        }
+        let granule = u64::from_le_bytes(data[awal + 6..awal + 14].try_into().ok()?);
+        if granule != u64::MAX {
+            granule_terakhir = Some(granule);
+        }
+        let segmen = data[awal + 26] as usize;
+        let tabel = awal + 27;
+        if tabel + segmen > data.len() {
+            break;
+        }
+        let isi: usize = data[tabel..tabel + segmen]
+            .iter()
+            .map(|&b| b as usize)
+            .sum();
+        pos = tabel + segmen + isi;
+        if pos > data.len() {
+            break;
+        }
+    }
+    let granule = granule_terakhir.filter(|&g| g > 0)?;
+    Some(granule as f64 / rate as f64)
 }
 
 /// Tarik `HH:MM:SS.ss` dari baris `Duration:` ffmpeg. `None` kalau tak ada.
@@ -542,5 +620,23 @@ mod tests {
             Some(3723.25)
         );
         assert_eq!(parse_durasi_ffmpeg("tanpa durasi di sini"), None);
+    }
+
+    #[test]
+    fn durasi_ogg_dari_granule_terakhir() {
+        // Satu halaman: paket header Vorbis 16 byte, granule 16000 @8kHz.
+        let mut ogg = Vec::new();
+        ogg.extend_from_slice(b"OggS");
+        ogg.push(0); // version
+        ogg.push(2); // header type: BOS
+        ogg.extend_from_slice(&16_000u64.to_le_bytes());
+        ogg.extend_from_slice(&[0u8; 12]); // serial, sequence, crc
+        ogg.push(1); // satu segmen
+        ogg.push(16); // ukuran segmen
+        ogg.extend_from_slice(b"\x01vorbis");
+        ogg.extend_from_slice(&[0u8; 5]); // version + channels
+        ogg.extend_from_slice(&8_000u32.to_le_bytes());
+        assert_eq!(durasi_ogg(&ogg), Some(2.0));
+        assert_eq!(durasi_ogg(b"bukan ogg"), None);
     }
 }
