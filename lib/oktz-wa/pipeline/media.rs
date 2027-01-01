@@ -191,11 +191,15 @@ pub(super) fn build_media_message(
         if let (Some(len), Some(dok)) = (media.file_length, m.document_message.as_option_mut()) {
             dok.file_length = Some(len);
         }
-        if let (Some(w), Some(h)) = (media.width, media.height)
-            && let Some(img) = m.image_message.as_option_mut()
-        {
-            img.width = Some(w);
-            img.height = Some(h);
+        if let (Some(w), Some(h)) = (media.width, media.height) {
+            if let Some(img) = m.image_message.as_option_mut() {
+                img.width = Some(w);
+                img.height = Some(h);
+            }
+            if let Some(vid) = m.video_message.as_option_mut() {
+                vid.width = Some(w);
+                vid.height = Some(h);
+            }
         }
     };
     let mut pesan = match kind {
@@ -227,6 +231,14 @@ pub(super) fn build_media_message(
         }
     };
     override_length(&mut pesan);
+    if let Some(vid) = pesan.video_message.as_option_mut() {
+        if media.gif_playback {
+            vid.gif_attribution = Some(wa::message::video_message::Attribution::NONE);
+        }
+        if vid.seconds.is_none() {
+            vid.seconds = media.duration_seconds;
+        }
+    }
     pesan
 }
 
@@ -365,6 +377,21 @@ pub(super) fn buat_thumbnail(data: &[u8], kind: MediaKind) -> Option<Vec<u8>> {
     match kind {
         MediaKind::Image | MediaKind::Document => thumbnail_gambar(data, 32, 50),
         MediaKind::Video => {
+            // Header menu memakai file yang sama berulang kali. Cache kecil
+            // berdasarkan hash isi mencegah tulis temp + spawn ffmpeg tiap
+            // kirim; thumbnail 32px, jadi 32 entri tetap ringan.
+            use std::collections::HashMap;
+            use std::hash::{Hash, Hasher};
+            static CACHE: std::sync::Mutex<Option<HashMap<(usize, u64), Option<Vec<u8>>>>> =
+                std::sync::Mutex::new(None);
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            data.hash(&mut hasher);
+            let kunci = (data.len(), hasher.finish());
+            if let Ok(cache) = CACHE.lock()
+                && let Some(hasil) = cache.as_ref().and_then(|c| c.get(&kunci))
+            {
+                return hasil.clone();
+            }
             static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let dir = std::env::temp_dir().join(format!("oktz-thumb-{}-{}", std::process::id(), n));
@@ -387,7 +414,7 @@ pub(super) fn buat_thumbnail(data: &[u8], kind: MediaKind) -> Option<Vec<u8>> {
                 thumbnail_ffmpeg(&biner, &tmp, std::time::Duration::from_secs(20))
             })();
             let _ = std::fs::remove_dir_all(&dir);
-            match hasil {
+            let hasil = match hasil {
                 Some(out) => Some(out),
                 None => {
                     tracing::warn!(
@@ -396,7 +423,15 @@ pub(super) fn buat_thumbnail(data: &[u8], kind: MediaKind) -> Option<Vec<u8>> {
                     );
                     thumb_fallback()
                 }
+            };
+            if let Ok(mut cache) = CACHE.lock() {
+                let cache = cache.get_or_insert_with(HashMap::new);
+                if cache.len() >= 32 && !cache.contains_key(&kunci) {
+                    cache.clear();
+                }
+                cache.insert(kunci, hasil.clone());
             }
+            hasil
         }
         _ => None,
     }
@@ -405,6 +440,181 @@ pub(super) fn buat_thumbnail(data: &[u8], kind: MediaKind) -> Option<Vec<u8>> {
 /// Thumbnail link-preview — 320px, bukan `jpegThumbnail` media (32px).
 pub(super) fn buat_thumbnail_pratinjau(data: &[u8]) -> Option<Vec<u8>> {
     thumbnail_gambar(data, 320, 75)
+}
+
+/// Metadata MP4 yang dibutuhkan proto `videoMessage`.
+///
+/// Baileys mengisi `seconds`/`width`/`height` dari file; builder
+/// whatsapp-rust tidak. Tanpa dimensi, header video interaktif bisa
+/// dirender sebagai kotak kosong/play manual sampai media selesai diunduh.
+/// Parser ini hanya membaca box `moov` (`mvhd` + `trak/tkhd` + `hdlr`),
+/// tidak mendekode frame dan tidak spawn ffmpeg.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MetadataVideo {
+    pub width: u32,
+    pub height: u32,
+    pub seconds: u32,
+}
+
+fn kotak_mp4(data: &[u8]) -> Vec<(&[u8; 4], &[u8])> {
+    let mut hasil = Vec::new();
+    let mut offset = 0usize;
+    // Cap box: file malformed 100 MB berisi box 8 byte tidak boleh
+    // mengalokasikan Vec raksasa hanya untuk mencari `moov`.
+    while offset + 8 <= data.len() && hasil.len() < 4096 {
+        let ukuran32 = u32::from_be_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
+        let tipe: &[u8; 4] = data[offset + 4..offset + 8].try_into().unwrap();
+        let (ukuran, header) = match ukuran32 {
+            0 => (data.len() - offset, 8),
+            1 => {
+                if offset + 16 > data.len() {
+                    break;
+                }
+                let besar = u64::from_be_bytes(data[offset + 8..offset + 16].try_into().unwrap());
+                let Ok(besar) = usize::try_from(besar) else {
+                    break;
+                };
+                (besar, 16)
+            }
+            n => (n, 8),
+        };
+        let Some(akhir) = offset.checked_add(ukuran) else {
+            break;
+        };
+        if ukuran < header || akhir > data.len() {
+            break;
+        }
+        hasil.push((tipe, &data[offset + header..akhir]));
+        offset = akhir;
+    }
+    hasil
+}
+
+fn durasi_box(payload: &[u8]) -> Option<u32> {
+    let versi = *payload.first()?;
+    let (timescale, durasi) = if versi == 1 {
+        if payload.len() < 32 {
+            return None;
+        }
+        (
+            u32::from_be_bytes(payload[20..24].try_into().ok()?) as u64,
+            u64::from_be_bytes(payload[24..32].try_into().ok()?),
+        )
+    } else {
+        if payload.len() < 20 {
+            return None;
+        }
+        (
+            u32::from_be_bytes(payload[12..16].try_into().ok()?) as u64,
+            u32::from_be_bytes(payload[16..20].try_into().ok()?) as u64,
+        )
+    };
+    if timescale == 0 || durasi == 0 {
+        return None;
+    }
+    u32::try_from(durasi.div_ceil(timescale)).ok()
+}
+
+pub(super) fn metadata_mp4(data: &[u8]) -> Option<MetadataVideo> {
+    let moov = kotak_mp4(data)
+        .into_iter()
+        .find(|(tipe, _)| *tipe == b"moov")?
+        .1;
+    let mut seconds = None;
+    let mut terbaik_video: Option<(u32, u32)> = None;
+    let mut terbaik_lain: Option<(u32, u32)> = None;
+    for (tipe, payload) in kotak_mp4(moov) {
+        match tipe {
+            b"mvhd" => seconds = durasi_box(payload),
+            b"trak" => {
+                let mut dimensi = None;
+                let mut handler_video = false;
+                for (tipe_trak, payload_trak) in kotak_mp4(payload) {
+                    match tipe_trak {
+                        b"tkhd" if payload_trak.len() >= 8 => {
+                            let akhir = &payload_trak[payload_trak.len() - 8..];
+                            // Lebar/tinggi tkhd = fixed-point 16.16.
+                            let width = u32::from_be_bytes(akhir[0..4].try_into().ok()?) >> 16;
+                            let height = u32::from_be_bytes(akhir[4..8].try_into().ok()?) >> 16;
+                            if width > 0 && height > 0 {
+                                // Matrix tkhd 36 byte tepat sebelum
+                                // width/height. Rotasi 90/270 menukar
+                                // dimensi tampil dari dimensi simpan.
+                                let rotasi = payload_trak.len() >= 44 && {
+                                    let m = &payload_trak
+                                        [payload_trak.len() - 44..payload_trak.len() - 8];
+                                    let a = i32::from_be_bytes(m[0..4].try_into().unwrap());
+                                    let b = i32::from_be_bytes(m[4..8].try_into().unwrap());
+                                    let c = i32::from_be_bytes(m[12..16].try_into().unwrap());
+                                    let d = i32::from_be_bytes(m[16..20].try_into().unwrap());
+                                    a == 0 && d == 0 && b != 0 && c != 0
+                                };
+                                dimensi = Some(if rotasi {
+                                    (height, width)
+                                } else {
+                                    (width, height)
+                                });
+                            }
+                        }
+                        b"mdia" => {
+                            for (tipe_mdia, payload_mdia) in kotak_mp4(payload_trak) {
+                                if tipe_mdia == b"hdlr" && payload_mdia.len() >= 12 {
+                                    handler_video = &payload_mdia[8..12] == b"vide";
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(dimensi) = dimensi {
+                    let terbaik = if handler_video {
+                        &mut terbaik_video
+                    } else {
+                        &mut terbaik_lain
+                    };
+                    if terbaik.is_none_or(|lama| {
+                        dimensi.0 as u64 * dimensi.1 as u64 > lama.0 as u64 * lama.1 as u64
+                    }) {
+                        *terbaik = Some(dimensi);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let (width, height) = terbaik_video.or(terbaik_lain)?;
+    Some(MetadataVideo {
+        width,
+        height,
+        seconds: seconds.unwrap_or(0),
+    })
+}
+
+/// Lengkapi proto header video setelah upload: dimensi, durasi,
+/// thumbnail, dan atribusi GIF kosong seperti WhatsApp Web/Baileys.
+pub(super) fn lengkapi_video_header(
+    msg: &mut wa::Message,
+    metadata: Option<MetadataVideo>,
+    thumbnail: Option<Vec<u8>>,
+    gif_playback: bool,
+) {
+    let Some(vid) = msg.video_message.as_option_mut() else {
+        return;
+    };
+    if let Some(metadata) = metadata {
+        vid.width = Some(metadata.width);
+        vid.height = Some(metadata.height);
+        if metadata.seconds > 0 {
+            vid.seconds = Some(metadata.seconds);
+        }
+    }
+    if vid.jpeg_thumbnail.is_none() {
+        vid.jpeg_thumbnail = thumbnail;
+    }
+    vid.gif_playback = Some(gif_playback);
+    if gif_playback {
+        vid.gif_attribution = Some(wa::message::video_message::Attribution::NONE);
+    }
 }
 
 pub(super) fn dimensi_asli(data: &[u8]) -> Option<(u32, u32)> {
@@ -434,7 +644,7 @@ pub(super) fn video_options(
     o.caption = caption;
     o.mimetype = media.source.mimetype().map(str::to_string);
     o.jpeg_thumbnail = media.jpeg_thumbnail.clone();
-    o.duration_seconds = None;
+    o.duration_seconds = media.duration_seconds;
     o.gif_playback = Some(media.gif_playback);
     o.context_info = ci;
     o

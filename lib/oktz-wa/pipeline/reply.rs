@@ -218,6 +218,8 @@ pub struct PendingMedia {
     pub sticker_pack: Option<PendingStickerPack>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// Durasi video/audio dalam detik untuk proto `seconds`.
+    pub duration_seconds: Option<u32>,
 }
 
 /// Sticker pack yang menunggu upload ZIP/thumbnail.
@@ -318,6 +320,7 @@ pub fn render_reply(
             sticker_pack: None,
             width: None,
             height: None,
+            duration_seconds: None,
         })
     };
     match reply {
@@ -343,6 +346,7 @@ pub fn render_reply(
                 sticker_pack: None,
                 width: None,
                 height: None,
+                duration_seconds: None,
             }),
             card: None,
             card_header_media: None,
@@ -523,6 +527,7 @@ pub fn render_reply(
                         sticker_pack: None,
                         width: None,
                         height: None,
+                        duration_seconds: None,
                     }),
                     card: None,
                     card_header_media: None,

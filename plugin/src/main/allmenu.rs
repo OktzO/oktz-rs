@@ -5,7 +5,8 @@
 //! Judul kotak cuma `${title} MENU `. Parameternya
 //! tetap dibawa di sini supaya tanda tangannya sama, tapi ditandai
 //! `_emoji` supaya tidak ada peringatan compiler.
-//! - Varian 2/5/6 butuh aset header (`foto` / `mp4`). Kalau asetnya hilang,
+//! - Varian 2/5 butuh aset header video `allmenu` (`gifPlayback: true`);
+//! varian 6 memakai header lokasi. Kalau aset videonya hilang,
 //! kartu tidak bisa dibangun → jatuh ke balasan cadangan, sama
 //! gaya 1 & 2. Di sini MP3 dikirim apa adanya
 //! gambar; mention pemicunya tetap dibawa.
@@ -102,6 +103,11 @@ const DEFAULT_VARIANT: i64 = 2;
 const SETTING_VARIANT: &str = "allmenuVariant";
 
 const SETTING_AUDIO: &str = "audioMenu";
+
+/// Aset video khusus allmenu; `mp4` lama hanya cadangan bila kunci/file
+/// khusus belum ada di panel.
+const ASET_VIDEO: &str = "allmenu";
+const ASET_VIDEO_CADANGAN: &str = "mp4";
 
 /// `newsletterJid` cadangan.
 const JID_SALURAN_CADANGAN: &str = "120363400911374213@newsletter";
@@ -532,14 +538,18 @@ fn body_varian_2(ctx: &Ctx) -> String {
     )
 }
 
-/// Varian 2 — kartu interaktif dengan header gambar `foto`, footer berisi
-/// seluruh daftar command, dan tombol "Kembali Ke Menu Utama"
-///
+/// Path video allmenu yang benar-benar ada.
+fn aset_video(ctx: &Ctx) -> Option<&str> {
+    [ASET_VIDEO, ASET_VIDEO_CADANGAN]
+        .into_iter()
+        .filter_map(|kunci| ctx.config().assets.get(kunci))
+        .find(|aset| ctx.berkas().ada(aset))
+}
+
+/// Varian 2 — kartu interaktif dengan header video GIF `allmenu`, footer
+/// berisi seluruh daftar command, dan tombol "Kembali Ke Menu Utama".
 fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
-    let aset = ctx.config().assets.get("foto")?;
-    if !ctx.berkas().ada(aset) {
-        return None;
-    }
+    let aset = aset_video(ctx)?;
     let params = serde_json::json!({
         "limited_time_offer": {
             "text": sapa(ctx),
@@ -556,10 +566,11 @@ fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
                 CardHeader::new()
                     .title("")
                     .subtitle("")
-                    .image(MediaSource::path(aset)),
+                    .video_gif(MediaSource::path(aset)),
             )
             .with_context(konteks_varian_2(ctx))
             .with_message_params(params)
+            .with_fallback_teks(txt.to_string())
             .with_button_card(InteractiveButton::quick_reply(
                 ctx.tr(mk::BTN_BACK_MAIN).to_string(),
                 format!("{}menu", ctx.prefix),
@@ -567,14 +578,11 @@ fn kartu_varian_2(ctx: &Ctx, txt: &str) -> Option<Reply> {
     )
 }
 
-/// Varian 5 — kartu native-flow dengan header video `mp4`, tombol native
+/// Varian 5 — kartu native-flow dengan header video GIF `allmenu`, tombol native
 /// (kosong + daftar kategori + menu utama), dan pesan yang dirujuk berupa
 /// lokasi cuaca.
 fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
-    let aset = ctx.config().assets.get("mp4")?;
-    if !ctx.berkas().ada(aset) {
-        return None;
-    }
+    let aset = aset_video(ctx)?;
     let params = serde_json::json!({
         "limited_time_offer": {
             "text": sapa(ctx),
@@ -616,6 +624,7 @@ fn kartu_varian_5(ctx: &Ctx, txt: &str) -> Option<Reply> {
             )
             .with_context(context)
             .with_message_params(params)
+            .with_fallback_teks(txt.to_string())
             // tombol yang tidak berisi aksi.
             .with_button_card(InteractiveButton::empty(""))
             .with_button_card(InteractiveButton::quick_reply(
@@ -647,22 +656,21 @@ fn kartu_varian_6(ctx: &Ctx, txt: &str) -> Option<Reply> {
     Some(
         Reply::interactive(txt.to_string())
             .with_header_card(header)
-            .with_context(context),
+            .with_context(context)
+            .with_fallback_teks(txt.to_string()),
     )
 }
 
-/// aset `foto` ada, kalau tidak teks polos.
-///
-/// diambil dari konteks itu; `forwarded` + surat berita hilang (
+/// Cadangan bila kartu varian tidak bisa dibangun: video GIF allmenu
+/// dengan caption daftar command, atau teks polos bila asetnya hilang.
 fn cadangan(ctx: &Ctx, txt: &str) -> Reply {
     let context = konteks_info(ctx);
-    if let Some(aset) = ctx.config().assets.get("foto")
-        && ctx.berkas().ada(aset)
-    {
-        return Reply::Image {
+    if let Some(aset) = aset_video(ctx) {
+        return Reply::Video {
             media: Some(MediaSource::path(aset)),
             caption: txt.to_string(),
             mentions: context.mentioned.clone(),
+            gif_playback: true,
         };
     }
     Reply::text(txt.to_string())
@@ -742,6 +750,10 @@ mod tests {
             ("foto".to_string(), "./assets/image/foto.jpeg".to_string()),
             ("foto2".to_string(), "./assets/image/foto2.jpeg".to_string()),
             ("mp4".to_string(), "./assets/video/mp4.mp4".to_string()),
+            (
+                "allmenu".to_string(),
+                "./assets/video/allmenu.mp4".to_string(),
+            ),
             ("mp3".to_string(), "./assets/audio/mp3.mp3".to_string()),
         ]))
     }
@@ -774,6 +786,9 @@ mod tests {
             .tulis("./assets/image/foto2.jpeg", &[1, 2, 3])
             .unwrap();
         berkas.tulis("./assets/video/mp4.mp4", &[1, 2, 3]).unwrap();
+        berkas
+            .tulis("./assets/video/allmenu.mp4", &[1, 2, 3])
+            .unwrap();
         Ctx {
             prefix: ".".into(),
             command: "allmenu".into(),
@@ -968,7 +983,7 @@ mod tests {
     }
 
     #[test]
-    fn varian_dua_membawa_header_gambar_footer_dan_tombol() {
+    fn varian_dua_membawa_header_video_gif_footer_dan_tombol() {
         let r = allmenu(ctx(2));
         let (body, footer, buttons) = kartu(&r);
         assert!(body.starts_with("> Halo *Oktz* 👋"), "{body}");
@@ -987,12 +1002,23 @@ mod tests {
             panic!("harus kartu");
         };
         let header = kartu.header_card.as_ref().expect("header wajib ada");
+        assert!(header.gif_playback, "header allmenu wajib gifPlayback");
         match header.media.as_ref().expect("media wajib ada") {
-            oktz_plugin_api::registry::CardMedia::Image { source } => {
-                assert_eq!(source.label(), "path");
-            }
-            other => panic!("harus gambar, dapat {other:?}"),
+            oktz_plugin_api::registry::CardMedia::Video { source } => match source {
+                MediaSource::Path { path, .. } => {
+                    assert_eq!(path, "./assets/video/allmenu.mp4");
+                }
+                other => panic!("harus path video allmenu, dapat {other:?}"),
+            },
+            other => panic!("harus video, dapat {other:?}"),
         }
+        assert!(
+            kartu
+                .fallback_teks
+                .as_deref()
+                .is_some_and(|t| t.contains("MAIN MENU")),
+            "upload header gagal harus jatuh ke teks allmenu"
+        );
         let params = kartu.params.as_ref().expect("params wajib ada");
         assert_eq!(params["limited_time_offer"]["url"], "Hai");
         assert_eq!(
@@ -1032,10 +1058,16 @@ mod tests {
             panic!("harus kartu");
         };
         let header = kartu.header_card.as_ref().expect("header wajib ada");
-        assert!(matches!(
-            header.media.as_ref(),
-            Some(oktz_plugin_api::registry::CardMedia::Video { .. })
-        ));
+        assert!(header.gif_playback, "header allmenu wajib gifPlayback");
+        match header.media.as_ref().expect("media wajib ada") {
+            oktz_plugin_api::registry::CardMedia::Video { source } => match source {
+                MediaSource::Path { path, .. } => {
+                    assert_eq!(path, "./assets/video/allmenu.mp4");
+                }
+                other => panic!("harus path video allmenu, dapat {other:?}"),
+            },
+            other => panic!("harus video, dapat {other:?}"),
+        }
         let params = kartu.params.as_ref().expect("params wajib ada");
         assert_eq!(
             params["bottom_sheet"]["list_title"],
@@ -1096,9 +1128,34 @@ mod tests {
         let mut c = ctx(2);
         c.berkas = Arc::new(BerkasPalsu::baru());
         let r = allmenu(c);
-        // Aset `foto` hilang → tidak ada gambar cadangan → teks polos.
+        // Aset video hilang → tidak ada video cadangan → teks polos.
         assert!(matches!(r.without_mutations(), Reply::Text { .. }));
         assert!(teks(&r).contains("✦ *Informasi User*"));
+    }
+
+    #[test]
+    fn cadangan_mengirim_video_gif_bukan_gambar() {
+        let c = ctx(2);
+        let r = cadangan(&c, "isi allmenu");
+        match r.without_mutations() {
+            Reply::Video {
+                media,
+                caption,
+                mentions,
+                gif_playback,
+            } => {
+                assert!(*gif_playback, "cadangan allmenu wajib gifPlayback");
+                assert_eq!(caption, "isi allmenu");
+                assert_eq!(mentions, &vec![SENDER.to_string()]);
+                match media.as_ref().expect("media wajib ada") {
+                    MediaSource::Path { path, .. } => {
+                        assert_eq!(path, "./assets/video/allmenu.mp4");
+                    }
+                    other => panic!("harus path video allmenu, dapat {other:?}"),
+                }
+            }
+            other => panic!("harus video GIF, dapat {other:?}"),
+        }
     }
 
     // - audio menu ---------------------------------------------------------

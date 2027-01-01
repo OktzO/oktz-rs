@@ -1873,6 +1873,92 @@ fn header_kartu_video_biasa_tanpa_gif_playback() {
 }
 
 #[test]
+fn metadata_mp4_membaca_dimensi_dan_durasi() {
+    fn kotak(tipe: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&((payload.len() + 8) as u32).to_be_bytes());
+        out.extend_from_slice(tipe);
+        out.extend_from_slice(payload);
+        out
+    }
+    let mut mvhd = vec![0u8; 20];
+    mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    mvhd[16..20].copy_from_slice(&7833u32.to_be_bytes());
+    let mut tkhd = vec![0u8; 92];
+    tkhd[84..88].copy_from_slice(&(1280u32 << 16).to_be_bytes());
+    tkhd[88..92].copy_from_slice(&(720u32 << 16).to_be_bytes());
+    let mut hdlr = vec![0u8; 12];
+    hdlr[8..12].copy_from_slice(b"vide");
+    let mdia = kotak(b"mdia", &kotak(b"hdlr", &hdlr));
+    let mut trak_payload = kotak(b"tkhd", &tkhd);
+    trak_payload.extend_from_slice(&mdia);
+    let mut moov_payload = kotak(b"mvhd", &mvhd);
+    moov_payload.extend_from_slice(&kotak(b"trak", &trak_payload));
+    let mut mp4 = kotak(b"ftyp", b"isom\0\0\0\0isomavc1");
+    mp4.extend_from_slice(&kotak(b"moov", &moov_payload));
+
+    assert_eq!(
+        metadata_mp4(&mp4),
+        Some(MetadataVideo {
+            width: 1280,
+            height: 720,
+            seconds: 8,
+        })
+    );
+    assert_eq!(metadata_mp4(b"bukan mp4"), None);
+
+    // Largesize mendekati usize::MAX tidak boleh overflow/panic.
+    let mut rusak = Vec::new();
+    rusak.extend_from_slice(&1u32.to_be_bytes());
+    rusak.extend_from_slice(b"moov");
+    rusak.extend_from_slice(&u64::MAX.to_be_bytes());
+    assert_eq!(metadata_mp4(&rusak), None);
+
+    // Rotasi 90 derajat di matrix tkhd menukar dimensi tampil.
+    let mut tkhd_rotasi = tkhd.clone();
+    tkhd_rotasi[48..52].copy_from_slice(&0i32.to_be_bytes());
+    tkhd_rotasi[52..56].copy_from_slice(&(1i32 << 16).to_be_bytes());
+    tkhd_rotasi[60..64].copy_from_slice(&(-(1i32 << 16)).to_be_bytes());
+    tkhd_rotasi[64..68].copy_from_slice(&0i32.to_be_bytes());
+    let mut trak_rotasi = kotak(b"tkhd", &tkhd_rotasi);
+    trak_rotasi.extend_from_slice(&mdia);
+    let mut moov_rotasi = kotak(b"mvhd", &mvhd);
+    moov_rotasi.extend_from_slice(&kotak(b"trak", &trak_rotasi));
+    let mut mp4_rotasi = kotak(b"ftyp", b"isom\0\0\0\0isomavc1");
+    mp4_rotasi.extend_from_slice(&kotak(b"moov", &moov_rotasi));
+    assert_eq!(
+        metadata_mp4(&mp4_rotasi).map(|m| (m.width, m.height)),
+        Some((720, 1280))
+    );
+}
+
+#[test]
+fn header_video_gif_dilengkapi_metadata_proto() {
+    let mut msg = wa::Message::default();
+    msg.video_message = MessageField::some(wa::message::VideoMessage::default());
+    lengkapi_video_header(
+        &mut msg,
+        Some(MetadataVideo {
+            width: 854,
+            height: 480,
+            seconds: 8,
+        }),
+        Some(vec![1, 2, 3]),
+        true,
+    );
+    let vid = msg.video_message.as_option().expect("videoMessage");
+    assert_eq!(vid.gif_playback, Some(true));
+    assert_eq!(
+        vid.gif_attribution,
+        Some(wa::message::video_message::Attribution::NONE)
+    );
+    assert_eq!(vid.width, Some(854));
+    assert_eq!(vid.height, Some(480));
+    assert_eq!(vid.seconds, Some(8));
+    assert_eq!(vid.jpeg_thumbnail.as_deref(), Some(&[1, 2, 3][..]));
+}
+
+#[test]
 fn thumbnail_link_diupload_lewat_path_image() {
     // `thumbnail-link` memakai path `/mms/image`; kunci HKDF-nya tetap
     // "Link Thumbnail".
@@ -2534,6 +2620,7 @@ fn pending_of(kind: MediaKind, source: MediaSource) -> PendingMedia {
         sticker_pack: None,
         width: None,
         height: None,
+        duration_seconds: None,
     }
 }
 
@@ -2547,8 +2634,10 @@ fn opsi_video_audio_dokumen_mengikuti_default_wire() {
         MediaSource::url("https://x").with_mimetype("video/mp4"),
     );
     p.gif_playback = true;
+    p.duration_seconds = Some(8);
     let v = video_options(&p, Some("cap".into()), None);
     assert_eq!(v.gif_playback, Some(true));
+    assert_eq!(v.duration_seconds, Some(8));
     assert_eq!(v.mimetype.as_deref(), Some("video/mp4"));
     assert_eq!(v.caption.as_deref(), Some("cap"));
 

@@ -391,9 +391,14 @@ fn thumbnail(ctx: &Ctx) -> Option<Vec<u8>> {
 
 ///
 fn variant_aktif(ctx: &Ctx) -> i64 {
-    ctx.setting_i64(SETTING_VARIANT)
-        .filter(|varian| *varian > 0)
-        .unwrap_or(DEFAULT_VARIANT)
+    match ctx.setting(SETTING_VARIANT) {
+        Some(v) => v
+            .as_i64()
+            .or_else(|| v.as_f64().map(|f| f as i64))
+            .filter(|varian| *varian > 0)
+            .unwrap_or(DEFAULT_VARIANT),
+        None => DEFAULT_VARIANT,
+    }
 }
 
 fn nama_bot(ctx: &Ctx) -> String {

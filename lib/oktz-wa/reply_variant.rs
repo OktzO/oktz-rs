@@ -294,6 +294,7 @@ fn dokumen(input: &VariantInput<'_>, quote: Option<QuoteSource>) -> PendingMedia
         sticker_pack: None,
         width: None,
         height: None,
+        duration_seconds: None,
     }
 }
 
@@ -321,6 +322,7 @@ fn video(input: &VariantInput<'_>) -> PendingMedia {
         sticker_pack: None,
         width: None,
         height: None,
+        duration_seconds: None,
     }
 }
 
@@ -385,6 +387,7 @@ fn link_preview(input: &VariantInput<'_>) -> PendingMedia {
         sticker_pack: None,
         width: None,
         height: None,
+        duration_seconds: None,
     }
 }
 
@@ -758,6 +761,7 @@ fn favicon(input: &VariantInput<'_>) -> PendingMedia {
         sticker_pack: None,
         width: None,
         height: None,
+        duration_seconds: None,
     }
 }
 

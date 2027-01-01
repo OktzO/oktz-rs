@@ -375,12 +375,19 @@ pub(super) fn kartu_header_pending(kartu: &oktz_plugin_api::kartu::Kartu) -> Opt
         sticker_pack: None,
         width: None,
         height: None,
+        duration_seconds: None,
     })
 }
 
 async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa::Message, String> {
     let data = load_media(&media.source).await.map_err(|e| e.to_string())?;
     if media.kind == MediaKind::Video {
+        // `gifPlayback` saja tidak cukup untuk render header yang stabil:
+        // klien juga butuh dimensi/durasi/thumbnail sebelum media terunduh.
+        let (data, (metadata, thumb)) = proses_media_blocking(data, |data| {
+            (metadata_mp4(data), buat_thumbnail(data, MediaKind::Video))
+        })
+        .await?;
         let up = client
             .upload(data, MediaType::Video, UploadOptions::default())
             .await
@@ -390,7 +397,9 @@ async fn upload_card_header(client: &Client, media: &PendingMedia) -> Result<wa:
                     &[("error", &e.to_string())],
                 )
             })?;
-        return Ok(video_message(up, video_options(media, None, None)));
+        let mut msg = video_message(up, video_options(media, None, None));
+        lengkapi_video_header(&mut msg, metadata, thumb, media.gif_playback);
+        return Ok(msg);
     }
     let (data, (thumb, dims)) = proses_media_blocking(data, |data| {
         (buat_thumbnail(data, MediaKind::Image), dimensi_asli(data))
@@ -543,7 +552,10 @@ impl MessageSender for ClientSender {
                 let mut media = media;
                 let perlu_thumb = media.jpeg_thumbnail.is_none();
                 let perlu_dimensi = media.width.is_none() && media.height.is_none();
-                let (data, (thumb, dims)) = if perlu_thumb || perlu_dimensi {
+                let perlu_durasi =
+                    media.kind == MediaKind::Video && media.duration_seconds.is_none();
+                let (data, (thumb, dims, durasi)) = if perlu_thumb || perlu_dimensi || perlu_durasi
+                {
                     let kind = media.kind;
                     proses_media_blocking(data, move |data| {
                         let thumb = if perlu_thumb {
@@ -551,16 +563,22 @@ impl MessageSender for ClientSender {
                         } else {
                             None
                         };
-                        let dims = if perlu_dimensi {
-                            dimensi_asli(data)
+                        let metadata = if perlu_dimensi || perlu_durasi {
+                            metadata_mp4(data)
                         } else {
                             None
                         };
-                        (thumb, dims)
+                        let dims = if perlu_dimensi {
+                            dimensi_asli(data).or_else(|| metadata.map(|m| (m.width, m.height)))
+                        } else {
+                            None
+                        };
+                        let durasi = metadata.map(|m| m.seconds).filter(|detik| *detik > 0);
+                        (thumb, dims, durasi)
                     })
                     .await?
                 } else {
-                    (data, (None, None))
+                    (data, (None, None, None))
                 };
                 if media.jpeg_thumbnail.is_none()
                     && let Some(t) = thumb
@@ -573,6 +591,9 @@ impl MessageSender for ClientSender {
                 {
                     media.width = Some(w);
                     media.height = Some(h);
+                }
+                if media.duration_seconds.is_none() {
+                    media.duration_seconds = durasi;
                 }
                 // Diagnostik sticker blank: panjang + sha256 file, hanya
                 // kalau OKTZ_DEBUG_STIKER=1.

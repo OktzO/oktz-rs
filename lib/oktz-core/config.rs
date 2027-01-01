@@ -223,6 +223,7 @@ impl Default for Assets {
             ("foto3", "./assets/image/foto3.jpeg"),
             ("pp-kosong", "./assets/image/pp-kosong.jpeg"),
             ("mp4", "./assets/video/mp4.mp4"),
+            ("allmenu", "./assets/video/allmenu.mp4"),
             ("mp3", "./assets/audio/mp3.mp3"),
             ("font", "./assets/font.ttf"),
             ("kertas", "./assets/image/kertas.jpeg"),
@@ -1239,6 +1240,10 @@ mod tests {
             prod.assets.get("mp4"),
             Some("./assets/video/mp4.mp4"),
             "path aset ikut apa adanya, bukan digabung ke storage"
+        );
+        assert_eq!(
+            prod.assets.get("allmenu"),
+            Some("./assets/video/allmenu.mp4")
         );
         assert_eq!(
             prod.assets.get("pp-kosong"),

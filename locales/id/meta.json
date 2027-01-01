@@ -1932,7 +1932,7 @@
   "meta.setmenu.usage": ".setmenu <v1-v16>",
   "meta.setmenucat.description": "Mengatur variant tampilan menucat",
   "meta.setmenucat.example": ".setmenucat v2",
-  "meta.setmenucat.usage": ".setmenucat <v1-v2, v5>",
+  "meta.setmenucat.usage": ".setmenucat <v1, v2, v5, v6>",
   "meta.setname.description": "Mengubah nama profil bot",
   "meta.setname.example": ".setname Foto-AI",
   "meta.setname.usage": ".setname <nama baru>",

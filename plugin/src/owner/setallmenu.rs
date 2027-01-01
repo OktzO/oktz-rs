@@ -24,14 +24,14 @@ const VARIANTS: &[Variant] = &[
         id: 2,
         key: "v2",
         name: "ALLMENU PREMIUM",
-        desc: "",
-        emoji: "🖼️",
+        desc: "Header video GIF yang langsung berputar",
+        emoji: "🎞️",
     },
     Variant {
         id: 5,
         key: "v5",
         name: "ALLMENU NATIVEFLOW",
-        desc: "Tampilan native flow premium dengan video & cuaca",
+        desc: "Tampilan native flow premium dengan video GIF & cuaca",
         emoji: "✨",
     },
     Variant {
@@ -208,7 +208,7 @@ mod tests {
             teks(&r),
             "✅ *ALLMENU VARIANT DIUBAH*\n\n\
              ✨ *V5 — ALLMENU NATIVEFLOW*\n\
-             _Tampilan native flow premium dengan video & cuaca_"
+             _Tampilan native flow premium dengan video GIF & cuaca_"
         );
         assert_eq!(r.mutations().len(), 1);
         match &r.mutations()[0] {
@@ -240,7 +240,7 @@ mod tests {
         let baris = baris(".", 2);
         assert_eq!(baris.len(), 4);
         assert!(baris[0].title.contains("📝 V1 — ALLMENU BASIC"));
-        assert!(baris[1].title.contains("🖼️ V2 ✓ — ALLMENU PREMIUM"));
+        assert!(baris[1].title.contains("🎞️ V2 ✓ — ALLMENU PREMIUM"));
         assert_eq!(baris[1].id, ".setallmenu v2");
     }
 

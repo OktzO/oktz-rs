@@ -958,6 +958,7 @@ impl Pipeline {
                         sticker_pack: None,
                         width: None,
                         height: None,
+                        duration_seconds: None,
                     };
                     match self.sender.send_media(&u.id, pending).await {
                         Ok(()) => {
@@ -1034,6 +1035,7 @@ impl Pipeline {
                         sticker_pack: None,
                         width: None,
                         height: None,
+                        duration_seconds: None,
                     });
                     match self
                         .sender
