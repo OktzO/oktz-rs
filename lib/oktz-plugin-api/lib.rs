@@ -73,11 +73,11 @@ pub use sticker::{
 pub use mutation::{RpgStat, Scalar, UserFlag, UserSettingKey};
 pub use oktz_core::config;
 pub use registry::{
-    AlbumMedia, AnswerHandlerFn, Ctx, HandlerFn, HttpBody, HttpCall, HttpError, HttpGet,
-    HttpMethod, HttpResponse, IncomingKind, IncomingMedia, MediaError, MediaFetch, MediaOrigin,
-    MediaSource, MultipartPart, Mutation, NoHttp, NoMediaFetch, Participant, PluginEntry,
-    QuotedKind, QuotedMessage, Reply, SessionStore, all_answer_handlers, all_plugins, count, find,
-    find_arc, new_session_store, pilih_album_media, run_answer_handlers,
+    AlbumMedia, AnswerHandlerFn, Ctx, GroupRoster, HandlerFn, HttpBody, HttpCall, HttpError,
+    HttpGet, HttpMethod, HttpResponse, IncomingKind, IncomingMedia, MediaError, MediaFetch,
+    MediaOrigin, MediaSource, MultipartPart, Mutation, NoHttp, NoMediaFetch, Participant,
+    PluginEntry, QuotedKind, QuotedMessage, Reply, SessionStore, all_answer_handlers, all_plugins,
+    count, find, find_arc, new_session_store, pilih_album_media, run_answer_handlers,
 };
 
 pub mod brat;

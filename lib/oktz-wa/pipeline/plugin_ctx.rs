@@ -125,13 +125,21 @@ impl PluginCtxSource {
     }
 
     fn fill_with(&self, c: &mut Ctx, enrich_roster: bool, with_settings: bool) {
-        let roster_arc = self
-            .rosters
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_arc(&c.chat)
-            .unwrap_or_default();
-        let mut roster = (*roster_arc).clone();
+        // Roster dari caller adalah roster yang dipakai gate permission;
+        // cache hanya cadangan untuk Ctx yang tidak membawanya. Membaca
+        // ulang cache bisa kosong saat grup tereviksi di antara dispatch
+        // dan handler, membuat delete/kick gagal palsu.
+        let mut roster = if c.roster.is_empty() {
+            let roster_arc = self
+                .rosters
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_arc(&c.chat)
+                .unwrap_or_default();
+            (*roster_arc).clone()
+        } else {
+            c.roster.clone()
+        };
         if enrich_roster && !roster.participants.is_empty() {
             for p in &mut roster.participants {
                 let identitas = std::mem::take(&mut p.data);

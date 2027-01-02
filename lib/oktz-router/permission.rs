@@ -5,7 +5,7 @@
 //! grants is the caller's responsibility.
 
 use oktz_core::config::Messages;
-use oktz_plugin_api::{IncomingMedia, MediaFetch, PluginMeta, QuotedMessage};
+use oktz_plugin_api::{GroupRoster, IncomingMedia, MediaFetch, PluginMeta, QuotedMessage};
 use std::sync::Arc;
 
 /// Caller identity and message flags used by permission and mode checks.
@@ -39,6 +39,13 @@ pub struct Caller {
     pub mentioned: Vec<String>,
     /// Quoted message being replied to, forwarded to `Ctx`.
     pub quoted: Option<QuotedMessage>,
+    /// Roster grup yang dipakai gate permission untuk pesan ini,
+    /// diteruskan ke `Ctx` supaya plugin membaca roster yang sama,
+    /// bukan membaca ulang cache yang bisa tereviksi di tengah jalan.
+    pub roster: GroupRoster,
+    /// Sender mentah dari wire (LID di grup LID, sebelum diganti PN),
+    /// diteruskan ke `Ctx` untuk pencocokan pesan sendiri.
+    pub sender_raw: String,
     /// Trigger message media, forwarded to `Ctx`.
     pub media: Option<IncomingMedia>,
     /// Media downloader injected by the pipeline. `None` leaves `Ctx` using
@@ -130,8 +137,10 @@ fn has_access(user: &UserState, command: &str, now_ms: i64) -> bool {
 
 /// Elevated untuk `check_mode`: owner atau controller jadibot.
 ///
-/// BUKAN bypass tier permission: `check` tetap memakai predikat tier aslinya
-/// (`is_owner`/`is_partner`/`is_premium`), dan `from_me` tidak otomatis owner.
+/// Bukan bypass tier umum: `check` tetap memakai predikat tier aslinya
+/// (`is_owner`/`is_partner`/`is_premium`), dan `from_me` tidak otomatis
+/// owner. Satu-satunya pengecualian tier di `check`: controller melewati
+/// syarat admin grup khusus delete/kick.
 pub fn elevated(caller: &Caller) -> bool {
     caller.is_owner || caller.is_bot_controller
 }
@@ -177,7 +186,19 @@ pub fn check(
         return Err(DenyReason::PrivateOnly);
     }
 
-    if m.is_admin && caller.is_group && !caller.is_admin && !caller.is_owner && !access {
+    // Pemilik jadibot (controller) mengoperasikan sesi bot ini, jadi
+    // delete/kick tidak menuntutnya jadi admin grup. Sengaja hanya dua
+    // plugin itu, bukan semua plugin admin: promote/demote/toggle tetap
+    // menuntut admin grup sungguhan. Syarat bot-admin tetap tanpa bypass.
+    let controller_boleh = caller.is_bot_controller
+        && (m.name.eq_ignore_ascii_case("delete") || m.name.eq_ignore_ascii_case("kick"));
+    if m.is_admin
+        && caller.is_group
+        && !caller.is_admin
+        && !caller.is_owner
+        && !controller_boleh
+        && !access
+    {
         return Err(DenyReason::AdminOnly);
     }
 
@@ -437,6 +458,33 @@ mod tests {
         assert_eq!(
             check(&c, &UserState::default(), &input(&m, None)),
             Err(DenyReason::PrivateOnly)
+        );
+    }
+
+    #[test]
+    fn admin_rule_bypassed_by_jadibot_controller_not_bot_admin_rule() {
+        // Pemilik jadibot bukan admin grup tetap boleh plugin admin,
+        // tapi syarat bot-admin tidak ikut terbuka.
+        let mut m = meta();
+        m.name = "kick".into();
+        m.is_group = true;
+        m.is_admin = true;
+        let mut c = caller();
+        c.is_group = true;
+        c.is_bot_controller = true;
+        assert_eq!(check(&c, &UserState::default(), &input(&m, None)), Ok(()));
+        // Plugin admin lain tidak ikut terbuka untuk controller.
+        m.name = "promote".into();
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, None)),
+            Err(DenyReason::AdminOnly)
+        );
+        m.name = "kick".into();
+        m.is_bot_admin = true;
+        c.is_bot_admin = false;
+        assert_eq!(
+            check(&c, &UserState::default(), &input(&m, None)),
+            Err(DenyReason::BotAdminOnly)
         );
     }
 

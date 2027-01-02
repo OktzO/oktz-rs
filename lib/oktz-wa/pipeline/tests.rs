@@ -7607,9 +7607,53 @@ fn inbound_reaksi(
         target_id,
         target_sender,
         false,
+        false,
+        None,
     )
 }
 
+/// Reaksi dari akun bot sendiri (`from_me`), mode self nomor sendiri.
+fn inbound_reaksi_sendiri(
+    emoji: &str,
+    sender: &str,
+    target_id: &str,
+    target_sender: &str,
+) -> InboundMessage {
+    inbound_reaksi_key(
+        emoji,
+        sender,
+        GROUP,
+        true,
+        target_id,
+        target_sender,
+        false,
+        true,
+        None,
+    )
+}
+
+/// Reaksi grup LID: sender LID, `sender_alt` PN asli.
+fn inbound_reaksi_lid(
+    emoji: &str,
+    sender_lid: &str,
+    sender_pn: &str,
+    target_id: &str,
+    target_sender: &str,
+) -> InboundMessage {
+    inbound_reaksi_key(
+        emoji,
+        sender_lid,
+        GROUP,
+        true,
+        target_id,
+        target_sender,
+        false,
+        false,
+        Some(sender_pn),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn inbound_reaksi_key(
     emoji: &str,
     sender: &str,
@@ -7618,6 +7662,8 @@ fn inbound_reaksi_key(
     target_id: &str,
     target_sender: &str,
     key_from_me: bool,
+    from_me: bool,
+    sender_alt: Option<&str>,
 ) -> InboundMessage {
     let mut key = wa::MessageKey::default();
     key.remote_jid = Some(chat.to_string());
@@ -7633,6 +7679,8 @@ fn inbound_reaksi_key(
         chat: chat.parse().unwrap(),
         sender: sender.parse().unwrap(),
         is_group,
+        is_from_me: from_me,
+        sender_alt: sender_alt.map(|a| a.parse().unwrap()),
         ..Default::default()
     };
     let info = MessageInfo {
@@ -7648,6 +7696,11 @@ fn inbound_reaksi_key(
 
 /// Lookup delete+kick yang menggemakan quoted target yang diterimanya.
 fn react_trigger_lookup(is_admin: bool) -> PluginLookup {
+    react_trigger_lookup_full(is_admin, false, 0)
+}
+
+/// Seperti meta asli delete/kick: `is_admin` + `is_bot_admin` + cooldown.
+fn react_trigger_lookup_full(is_admin: bool, is_bot_admin: bool, cooldown: u32) -> PluginLookup {
     let buat = |name: &'static str| {
         Arc::new(PluginEntry {
             meta: oktz_plugin_api::meta::PluginMeta {
@@ -7655,11 +7708,13 @@ fn react_trigger_lookup(is_admin: bool) -> PluginLookup {
                 category: "group".into(),
                 is_group: true,
                 is_admin,
+                is_bot_admin,
+                cooldown,
                 ..Default::default()
             },
-            handler: Arc::new(move |c: Ctx| {
-                let q = c.quoted().expect("trigger reaksi wajib membawa quoted");
-                Reply::text(format!("{name}:{}:{}", q.id, q.sender))
+            handler: Arc::new(move |c: Ctx| match c.quoted() {
+                Some(q) => Reply::text(format!("{name}:{}:{}", q.id, q.sender)),
+                None => Reply::text(format!("{name}:ketik")),
             }),
         })
     };
@@ -7671,9 +7726,23 @@ fn react_trigger_lookup(is_admin: bool) -> PluginLookup {
     })
 }
 
+/// Pipeline react dengan roster bot-admin (delete pesan orang lain
+/// memang menuntut itu di produksi).
+fn pipeline_react(store_body: &str, lookup: PluginLookup) -> (Arc<Pipeline>, Arc<RecordingSender>) {
+    let ctx = StoreContext::new(store_with("react", store_body));
+    let sender = Arc::new(RecordingSender::default());
+    let p = Arc::new(
+        Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default())
+            .with_identity(Identity::default())
+            .with_plugin_lookup(lookup)
+            .with_roster_source(Arc::new(AdminRoster)),
+    );
+    (p, sender)
+}
+
 #[tokio::test]
 async fn react_sampah_memicu_delete_dan_bikini_memicu_kick() {
-    let (p, s) = pipeline_for(EMPTY_STORE, react_trigger_lookup(false));
+    let (p, s) = pipeline_react(EMPTY_STORE, react_trigger_lookup(false));
     // 🗑️ dengan variation selector harus tetap kena.
     let m = inbound_reaksi(
         "🗑️",
@@ -7736,7 +7805,7 @@ fn react_trigger_from_me_hanya_untuk_pesan_bot() {
     // Pereaksi react pesan SENDIRI: key.from_me true dari sudut pereaksi,
     // tapi quoted.from_me harus false (bukan pesan bot) supaya delete
     // memakai revoke Admin, bukan Sender.
-    let m = inbound_reaksi_key("🗑", MEMBER, GROUP, true, "T-OWN", MEMBER, true);
+    let m = inbound_reaksi_key("🗑", MEMBER, GROUP, true, "T-OWN", MEMBER, true, false, None);
     let r = react_trigger(&m, &bot).unwrap();
     assert!(!r.quoted.from_me);
     assert_eq!(r.quoted.sender, MEMBER);
@@ -7749,6 +7818,22 @@ fn react_trigger_from_me_hanya_untuk_pesan_bot() {
         "T-BOT",
         "628000@s.whatsapp.net",
         false,
+        false,
+        None,
+    );
+    let r = react_trigger(&m, &bot).unwrap();
+    assert!(r.quoted.from_me);
+    // Participant target ber-suffix device tetap pesan bot.
+    let m = inbound_reaksi_key(
+        "🗑",
+        MEMBER,
+        GROUP,
+        true,
+        "T-BOT-DEV",
+        "628000:5@s.whatsapp.net",
+        false,
+        false,
+        None,
     );
     let r = react_trigger(&m, &bot).unwrap();
     assert!(r.quoted.from_me);
@@ -7810,6 +7895,234 @@ async fn react_trigger_ditolak_permission_diam_tanpa_teks() {
     assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Denied);
     assert!(s.texts().is_empty(), "{:?}", s.texts());
     assert!(s.reacted().is_empty(), "{:?}", s.reacted());
+}
+
+#[tokio::test]
+async fn react_sendiri_mode_self_bot_admin_jalan() {
+    // Nomor bot = nomor sendiri, react sendiri, mode self. Owner config
+    // nomor lain dan participant bot di roster LID berdigit beda dari PN
+    // bot, jadi satu-satunya jalan adalah from_me + bot admin.
+    let store = r#"{"settings":{"botMode":"self"},"users":{},"groups":{}}"#;
+    let ctx = StoreContext::new(store_with("react-self", store));
+    let sender = Arc::new(RecordingSender::default());
+    let p = Arc::new(
+        Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default())
+            .with_identity(Identity {
+                owners: ["628111".to_string()].into(),
+                ..Default::default()
+            })
+            .with_plugin_lookup(react_trigger_lookup_full(true, true, 0))
+            .with_roster_source(Arc::new(SelfRoster)),
+    );
+    let m = inbound_reaksi_sendiri("🗑", BOT_JID, "TARGET-SELF-DEL", "628888@s.whatsapp.net");
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    let m = inbound_reaksi_sendiri("👙", BOT_JID, "TARGET-SELF-KICK", "628777@s.whatsapp.net");
+    assert_eq!(p.process(&m, 2_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(sender.texts().len(), 2, "{:?}", sender.texts());
+}
+
+#[tokio::test]
+async fn react_pemilik_jadibot_tidak_dibuang_bot_utama() {
+    // Jadibot hidup ber-owner 628700666. Reaksi manusia itu di bot utama
+    // perintah sah, bukan reaksi bot sebelah. Target kick pemilik
+    // jadibot tetap terlindungi di bot utama.
+    let jadibot = Arc::new(
+        Pipeline::new(
+            StoreContext::new(store_with("react-jadibot", EMPTY_STORE)),
+            Arc::new(RecordingSender::default()),
+            "628700777",
+            ParseOptions::default(),
+        )
+        .with_session_scope("uji-jadibot-owner-reaksi")
+        .with_jadibot_owner("628700666")
+        .with_plugin_lookup(react_trigger_lookup(false)),
+    );
+    jadibot.daftar_pengirim_ghwatch();
+    let (p, s) = pipeline_react(EMPTY_STORE, react_trigger_lookup(false));
+    let m = inbound_reaksi(
+        "🗑",
+        "628700666@s.whatsapp.net",
+        GROUP,
+        true,
+        "TARGET-JADI-OWNER",
+        "628700555@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    let m = inbound_reaksi(
+        "👙",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET-JADI-TARGET",
+        "628700666@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 2_000).await.unwrap(), Outcome::NoBody);
+    assert_eq!(s.texts().len(), 1, "{:?}", s.texts());
+    drop(jadibot);
+}
+
+#[tokio::test]
+async fn react_delete_bot_bukan_admin_tidak_mencuri_claim() {
+    // Pipeline pertama botnya bukan admin: delete pesan orang lain
+    // dilewati tanpa claim, pipeline kedua yang botnya admin eksekusi.
+    // Pesaing terdaftar wajib ada: pipeline tunggal justru dispatch
+    // supaya plugin membalas BOT_NOT_ADMIN.
+    let pesaing = Arc::new(
+        Pipeline::new(
+            StoreContext::new(store_with("react-pesaing", EMPTY_STORE)),
+            Arc::new(RecordingSender::default()),
+            "628700888",
+            ParseOptions::default(),
+        )
+        .with_session_scope("uji-delete-claim-pesaing")
+        .with_jadibot_owner("628700999")
+        .with_plugin_lookup(react_trigger_lookup(false)),
+    );
+    pesaing.daftar_pengirim_ghwatch();
+    let m = inbound_reaksi(
+        "🗑",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET-DEL-CLAIM",
+        "628888@s.whatsapp.net",
+    );
+    let (p1, s1) = pipeline_for(EMPTY_STORE, react_trigger_lookup(false));
+    assert_eq!(p1.process(&m, 1_000).await.unwrap(), Outcome::Denied);
+    assert!(s1.texts().is_empty());
+    let (p2, s2) = pipeline_react(EMPTY_STORE, react_trigger_lookup(false));
+    assert_eq!(p2.process(&m, 2_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(s2.texts().len(), 1, "{:?}", s2.texts());
+    drop(pesaing);
+}
+
+#[tokio::test]
+async fn react_kena_cooldown_tidak_mencuri_claim() {
+    // Pereaksi baru mengetik .kick di pipeline pertama (cooldown aktif),
+    // lalu react: pipeline pertama diam kena cooldown TANPA claim,
+    // pipeline kedua tetap bisa eksekusi.
+    let (p1, s1) = pipeline_react(EMPTY_STORE, react_trigger_lookup_full(false, false, 5));
+    let ketik = inbound_n(".kick", MEMBER, GROUP, true);
+    assert_eq!(p1.process(&ketik, 1_000).await.unwrap(), Outcome::Sent);
+    let m = inbound_reaksi(
+        "👙",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET-CD-CLAIM",
+        "628888@s.whatsapp.net",
+    );
+    assert_eq!(
+        p1.process(&m, 2_000).await.unwrap(),
+        Outcome::CooldownBlocked
+    );
+    let (p2, s2) = pipeline_react(EMPTY_STORE, react_trigger_lookup_full(false, false, 5));
+    assert_eq!(p2.process(&m, 3_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(s1.texts().len(), 1, "{:?}", s1.texts());
+    assert_eq!(s2.texts().len(), 1, "{:?}", s2.texts());
+}
+
+/// Roster mode self: bot admin sebagai participant LID berdigit beda
+/// dari PN bot, tanpa `_pn`. Sender PN bot tidak cocok ke roster.
+struct SelfRoster;
+
+impl RosterSource for SelfRoster {
+    fn roster(&self, _chat: &str) -> SendBoxRoster<'_> {
+        Box::pin(async {
+            Ok(GroupRoster {
+                is_bot_admin: true,
+                participants: vec![
+                    Participant {
+                        jid: "999888777@lid".into(),
+                        is_admin: true,
+                        is_owner: false,
+                        data: Default::default(),
+                    },
+                    Participant {
+                        jid: MEMBER.into(),
+                        is_admin: false,
+                        is_owner: false,
+                        data: Default::default(),
+                    },
+                ],
+            })
+        })
+    }
+}
+
+/// Roster grup LID: admin hanya dikenal sebagai LID, tanpa `_pn`.
+struct LidAdminRoster;
+
+impl RosterSource for LidAdminRoster {
+    fn roster(&self, _chat: &str) -> SendBoxRoster<'_> {
+        Box::pin(async {
+            Ok(GroupRoster {
+                is_bot_admin: true,
+                participants: vec![
+                    Participant {
+                        jid: "111222333@lid".into(),
+                        is_admin: true,
+                        is_owner: false,
+                        data: Default::default(),
+                    },
+                    Participant {
+                        jid: "628999@lid".into(),
+                        is_admin: true,
+                        is_owner: false,
+                        data: Default::default(),
+                    },
+                ],
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn react_admin_lid_tanpa_pn_roster_jalan() {
+    // Sender LID + sender_alt PN; caller.sender jadi PN. Admin hanya
+    // cocok lewat sender mentah LID.
+    let ctx = StoreContext::new(store_with("react-lid", EMPTY_STORE));
+    let sender = Arc::new(RecordingSender::default());
+    let p = Arc::new(
+        Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default())
+            .with_identity(Identity::default())
+            .with_plugin_lookup(react_trigger_lookup_full(true, true, 0))
+            .with_roster_source(Arc::new(LidAdminRoster)),
+    );
+    let m = inbound_reaksi_lid(
+        "👙",
+        "111222333@lid",
+        MEMBER,
+        "TARGET-LID-ADMIN",
+        "628888@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(sender.texts().len(), 1, "{:?}", sender.texts());
+}
+
+#[tokio::test]
+async fn react_controller_jadibot_bukan_admin_grup_jalan() {
+    // Pemilik jadibot member biasa di grup, bot jadibot admin: react
+    // delete/kick jalan tanpa dia jadi admin grup.
+    let ctx = StoreContext::new(store_with("react-controller", EMPTY_STORE));
+    let sender = Arc::new(RecordingSender::default());
+    let p = Arc::new(
+        Pipeline::new(ctx, sender.clone(), BOT, ParseOptions::default())
+            .with_identity(Identity::default())
+            .with_jadibot_owner(MEMBER)
+            .with_plugin_lookup(react_trigger_lookup_full(true, true, 0))
+            .with_roster_source(Arc::new(AdminRoster)),
+    );
+    let m = inbound_reaksi(
+        "👙",
+        MEMBER,
+        GROUP,
+        true,
+        "TARGET-CONTROLLER",
+        "628888@s.whatsapp.net",
+    );
+    assert_eq!(p.process(&m, 1_000).await.unwrap(), Outcome::Sent);
+    assert_eq!(sender.texts().len(), 1, "{:?}", sender.texts());
 }
 
 #[tokio::test]

@@ -89,14 +89,29 @@ pub fn delete(ctx: Ctx) -> Reply {
     };
 
     let is_own_message = quoted.from_me
-        || is_same_group_member(&ctx.roster.participants, &quoted.sender, &ctx.sender);
+        || is_same_group_member(&ctx.roster.participants, &quoted.sender, &ctx.sender)
+        // Grup LID: quoted sender LID, ctx.sender PN, roster tanpa `_pn`
+        // tidak menjembatani; sender_raw LID adalah jembatan identitasnya.
+        || (!ctx.sender_raw.is_empty()
+            && is_same_group_member(
+                &ctx.roster.participants,
+                &quoted.sender,
+                &ctx.sender_raw,
+            ));
     let is_bot_message = quoted.from_me;
 
     if !is_own_message && !is_bot_message {
         if !ctx.roster.is_bot_admin {
             return Reply::text(BOT_NOT_ADMIN);
         }
-        if !ctx.roster.is_admin(&ctx.sender) && !ctx.is_owner {
+        // `ctx.is_admin` adalah keputusan gate permission (termasuk cocok
+        // LID mentah dan akun bot sendiri); roster saja bisa gagal
+        // mencocokkan PN pengirim ke participant LID tanpa `_pn`.
+        if !ctx.is_admin
+            && !ctx.roster.is_admin(&ctx.sender)
+            && !ctx.is_owner
+            && !ctx.is_bot_controller
+        {
             return Reply::text(NOT_ADMIN);
         }
     }
@@ -409,6 +424,33 @@ mod tests {
             "628999@lid"
         ));
         assert!(!is_same_group_member(&[], "628999@s.whatsapp.net", ""));
+    }
+
+    #[test]
+    fn ctx_is_admin_dari_gate_mengalahkan_roster_yang_gagal_cocok() {
+        // Roster tidak mencocokkan pengirim sebagai admin (LID/PN),
+        // tapi gate permission sudah memutuskan dia admin.
+        let mut ctx = ctx_with(Opts {
+            quoted_sender: Some("628999@s.whatsapp.net"),
+            from_me: false,
+            bot_admin: true,
+            sender_admin: false,
+            is_owner: false,
+        });
+        ctx.is_admin = true;
+        let r = (oktz_plugin_api::find("delete").unwrap().handler)(ctx);
+        assert_pending(&r);
+        // Pemilik jadibot juga lolos tanpa admin grup.
+        let mut ctx = ctx_with(Opts {
+            quoted_sender: Some("628999@s.whatsapp.net"),
+            from_me: false,
+            bot_admin: true,
+            sender_admin: false,
+            is_owner: false,
+        });
+        ctx.is_bot_controller = true;
+        let r = (oktz_plugin_api::find("delete").unwrap().handler)(ctx);
+        assert_pending(&r);
     }
 
     #[test]

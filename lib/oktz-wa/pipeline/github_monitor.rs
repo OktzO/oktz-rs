@@ -1452,12 +1452,28 @@ impl Pipeline {
             .insert(self.session_scope.clone(), Arc::downgrade(self));
     }
 
-    /// Nomor bot + pemilik jadibot pipeline LAIN yang hidup di proses ini.
-    /// React-to-trigger memakainya supaya reaksi dari bot sebelah tidak
-    /// memicu command, dan 👙 ke pesan bot/jadibot-owner sebelah tidak
-    /// dieksekusi pipeline ini (plugin hanya tahu bot-nya sendiri).
+    /// Nomor AKUN bot pipeline LAIN yang hidup di proses ini.
+    ///
+    /// Hanya akun bot, BUKAN pemilik jadibot: pemilik jadibot adalah
+    /// manusia, reaksinya perintah user yang sah di pipeline mana pun
+    /// yang bisa eksekusi. Memasukkannya membuat reaksi owner/admin
+    /// yang kebetulan punya jadibot hidup dibuang bot utama diam-diam,
+    /// mati total bila jadibotnya tidak di grup itu.
     pub(super) fn nomor_bot_lain(&self) -> Vec<String> {
-        let map = PENGIRIM.lock().unwrap_or_else(|e| e.into_inner());
+        self.nomor_lain(false)
+    }
+
+    /// Nomor yang tidak boleh jadi target 👙 di pipeline ini: akun bot
+    /// sebelah plus pemilik jadibot sebelah (plugin hanya tahu bot dan
+    /// pemiliknya sendiri; pipeline pemiliknya yang menolak dengan teks).
+    pub(super) fn nomor_target_terlindungi_lain(&self) -> Vec<String> {
+        self.nomor_lain(true)
+    }
+
+    fn nomor_lain(&self, sertakan_pemilik_jadibot: bool) -> Vec<String> {
+        let mut map = PENGIRIM.lock().unwrap_or_else(|e| e.into_inner());
+        // Entri pipeline yang sudah drop tidak boleh memfilter selamanya.
+        map.retain(|scope, weak| scope == &self.session_scope || weak.upgrade().is_some());
         let mut out = Vec::new();
         for (scope, weak) in map.iter() {
             if scope == &self.session_scope {
@@ -1466,7 +1482,7 @@ impl Pipeline {
             if let Some(p) = weak.upgrade() {
                 out.push(p.bot_id.clone());
                 out.extend(p.bot_jids());
-                if !p.plugin_src.jadibot_owner.is_empty() {
+                if sertakan_pemilik_jadibot && !p.plugin_src.jadibot_owner.is_empty() {
                     out.push(p.plugin_src.jadibot_owner.clone());
                 }
             }

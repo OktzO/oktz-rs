@@ -103,7 +103,9 @@ pub(super) fn react_trigger(m: &InboundMessage, bot_jids: &[String]) -> Option<R
             // bot" untuk memilih revoke Sender vs Admin; menyalinnya mentah
             // membuat react ke pesan sendiri dikirim sebagai revoke Sender
             // oleh bot yang bukan pengirimnya dan diabaikan server.
-            from_me: bot_jids.iter().any(|b| b == &sender),
+            // `sama_nomor`, bukan string persis: participant bisa membawa
+            // suffix device (`123:16@lid`) sementara JID bot tidak.
+            from_me: bot_jids.iter().any(|b| sama_nomor(b, &sender)),
             sender,
             chat,
             text: String::new(),

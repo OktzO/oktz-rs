@@ -1879,6 +1879,8 @@ pub struct Ctx {
     pub args: Vec<String>,
     /// JID pengirim.
     pub sender: String,
+    /// Sender mentah dari wire (LID di grup LID, sebelum diganti PN).
+    pub sender_raw: String,
     /// JID tujuan (grup atau privat).
     pub chat: String,
     /// ID pesan pemicu, dipakai plugin untuk menghapus pesan command.
@@ -1902,6 +1904,10 @@ pub struct Ctx {
     pub http: Arc<dyn HttpGet>,
     pub is_group: bool,
     pub is_owner: bool,
+    /// Pengirim admin grup menurut keputusan gate permission untuk pesan
+    /// ini. Plugin yang mengecek ulang admin wajib memakai ini juga:
+    /// roster saja bisa gagal mencocokkan LID/PN pengirim.
+    pub is_admin: bool,
     /// Pengirim terdaftar di daftar premium.
     pub is_premium: bool,
     /// Koneksi ini adalah sesi jadibot, bukan bot utama.
@@ -2944,6 +2950,7 @@ impl Default for Ctx {
             text: String::new(),
             args: Vec::new(),
             sender: String::new(),
+            sender_raw: String::new(),
             chat: String::new(),
             trigger_id: String::new(),
             bot_number: String::new(),
@@ -2955,6 +2962,7 @@ impl Default for Ctx {
             http: Arc::new(NoHttp),
             is_group: false,
             is_owner: false,
+            is_admin: false,
             is_premium: false,
             is_jadibot: false,
             jadibot_owner: String::new(),

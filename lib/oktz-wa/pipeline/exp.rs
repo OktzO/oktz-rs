@@ -9,6 +9,47 @@ impl Pipeline {
         self.ctx.energy_overrides()
     }
 
+    fn energi_efektif(stored: Option<i64>, tier: i64, pending: EnergyPending) -> i64 {
+        if stored == Some(UNLIMITED) || tier == UNLIMITED {
+            UNLIMITED
+        } else {
+            stored
+                .unwrap_or(pending.fallback)
+                .saturating_add(pending.delta)
+                .max(0)
+        }
+    }
+
+    /// Cek energi tanpa memotong. React-to-trigger memakainya sebelum
+    /// claim lintas pipeline: pipeline yang energinya habis tidak boleh
+    /// mengunci pipeline lain yang bisa eksekusi.
+    pub(super) fn energi_boleh(
+        &self,
+        caller: &Caller,
+        meta: &oktz_plugin_api::PluginMeta,
+        settings: &EnergiSettings,
+        overrides: &HashMap<String, i64>,
+    ) -> bool {
+        let stored = self.ctx.user_energi(&caller.sender);
+        let tier = settings.tier_for(caller);
+        let pending = self
+            .energi_pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&caller.sender)
+            .copied()
+            .unwrap_or(EnergyPending {
+                delta: 0,
+                fallback: tier,
+            });
+        let effective = Self::energi_efektif(stored, tier, pending);
+        let mut txn = EnergyTxn {
+            current: Some(effective),
+            next: None,
+        };
+        charge_energi(&mut txn, caller, meta, settings, overrides).allowed
+    }
+
     pub(super) fn charge_energi_store(
         &self,
         caller: &Caller,
@@ -29,14 +70,7 @@ impl Pipeline {
                 delta: 0,
                 fallback: tier,
             });
-        let effective = if stored == Some(UNLIMITED) || tier == UNLIMITED {
-            UNLIMITED
-        } else {
-            stored
-                .unwrap_or(pending.fallback)
-                .saturating_add(pending.delta)
-                .max(0)
-        };
+        let effective = Self::energi_efektif(stored, tier, pending);
         let mut txn = EnergyTxn {
             current: Some(effective),
             next: None,

@@ -361,6 +361,9 @@ impl Pipeline {
             push_name: m.info.push_name.clone().into(),
             mentioned: mentioned_jids(m),
             quoted: quoted_of(m, &bot_jids),
+            // Diisi setelah roster grup dimuat di `process`.
+            roster: GroupRoster::default(),
+            sender_raw: s.sender.to_string(),
             media,
             media_fetch,
         }
@@ -551,16 +554,38 @@ impl Pipeline {
             react_trigger(m, &self.bot_jids())
         }
         .filter(|r| {
-            // Reaksi dari bot sebelah (utama/jadibot) bukan perintah user,
-            // dan 👙 ke pesan bot/pemilik jadibot sebelah tidak dieksekusi
-            // di sini — pipeline pemiliknya yang menolak dengan teks.
+            // Reaksi dari AKUN bot sebelah (utama/jadibot) bukan perintah
+            // user, dan 👙 ke pesan bot/pemilik jadibot sebelah tidak
+            // dieksekusi di sini — pipeline pemiliknya yang menolak dengan
+            // teks. Pemilik jadibot sebagai PEREAKSI tidak dibuang: dia
+            // manusia, dan nomornya bisa sama dengan nomor bot utama.
+            // Reaksi akun bot sendiri (`from_me`, mode self nomor sendiri)
+            // juga tidak pernah dibuang pipeline sendiri, walau ada
+            // pipeline lain berakun sama.
             let bot_lain = self.nomor_bot_lain();
-            let pereaksi_bot_lain = bot_lain.iter().any(|n| {
-                sama_nomor(n, &caller.sender) || sama_nomor(n, &m.info.source.sender.to_string())
-            });
-            let target_bot_lain =
-                r.command == "kick" && bot_lain.iter().any(|n| sama_nomor(n, &r.quoted.sender));
-            !pereaksi_bot_lain && !target_bot_lain
+            let pereaksi_bot_lain = !caller.from_me
+                && bot_lain.iter().any(|n| {
+                    sama_nomor(n, &caller.sender)
+                        || sama_nomor(n, &m.info.source.sender.to_string())
+                });
+            let target_terlindungi = r.command == "kick"
+                && self
+                    .nomor_target_terlindungi_lain()
+                    .iter()
+                    .any(|n| sama_nomor(n, &r.quoted.sender));
+            if pereaksi_bot_lain || target_terlindungi {
+                // Buangan filter wajib berjejak: diam tanpa log membuat
+                // trigger mati tidak bisa dibedakan dari bug.
+                tracing::info!(
+                    chat = %crate::observability::redaksi_log(&caller.chat),
+                    sender = %crate::observability::redaksi_log(&caller.sender),
+                    command = %r.command,
+                    pereaksi_bot_lain,
+                    target_terlindungi,
+                    "react trigger dibuang filter bot sebelah"
+                );
+            }
+            !pereaksi_bot_lain && !target_terlindungi
         });
         // Claim lintas pipeline TIDAK di sini: pipeline yang permission-nya
         // ditolak (mis. jadibot bukan admin grup) tidak boleh mengunci
@@ -738,14 +763,24 @@ impl Pipeline {
         if caller.is_group {
             // Grup LID: `sender` bisa `NNNN@lid` sementara `participants[].jid`
             // memakai PN — coba juga `sender_alt` (wacore `messages.rs:1110-1123`).
+            // Kebalikannya juga wajib: `caller.sender` sudah diganti PN dari
+            // `sender_alt`, sementara roster bisa hanya menyimpan LID tanpa
+            // `_pn`; tanpa sender mentah, admin grup asli ditolak diam.
             let sender_alt = m.info.source.sender_alt.as_ref().map(|j| j.to_string());
             caller.is_admin = caller.is_admin
                 || roster.participant_is_admin(&caller.sender)
+                || roster.participant_is_admin(&m.info.source.sender.to_string())
                 || sender_alt
                     .as_deref()
                     .map(|a| roster.participant_is_admin(a))
-                    .unwrap_or(false);
+                    .unwrap_or(false)
+                // Pereaksi/pengirim akun bot sendiri (mode self, nomor
+                // sendiri): status admin grupnya adalah status bot itu.
+                || (caller.from_me && roster.is_bot_admin);
             caller.is_bot_admin = roster.is_bot_admin;
+            // Roster yang sama untuk permission dan plugin: plugin tidak
+            // membaca ulang cache yang bisa tereviksi di tengah jalan.
+            caller.roster = (*roster).clone();
         }
 
         // --- Gate 1: rantai proteksi grup -----------------------------------
@@ -1027,30 +1062,30 @@ impl Pipeline {
         let mut prefetched: Option<Arc<PluginEntry>> = None;
         let mut reaksi_dimulai = false;
         if let Some(entry) = self.dispatch_target(&mut caller, &parsed, lookup, now_ms) {
-            // Permission/mode lolos di pipeline ini: baru claim trigger
-            // reaksi, supaya satu reaksi tidak dieksekusi bot utama +
-            // jadibot sekaligus, tanpa pipeline yang ditolak mengunci
-            // pipeline yang bisa.
-            if react_trigger
-                && !klaim_react_trigger(
-                    &format!(
-                        "{}|{}|{}|{}",
-                        caller.chat,
-                        entry.meta.name,
-                        caller.quoted.as_ref().map(|q| q.id.as_str()).unwrap_or(""),
-                        caller.sender
-                    ),
-                    now_ms,
-                )
-            {
-                tracing::info!(
-                    chat = %crate::observability::redaksi_log(&caller.chat),
-                    command = %entry.meta.name,
-                    "react trigger sudah diklaim pipeline lain"
-                );
-                return Ok(Outcome::Denied);
-            }
             let meta = &entry.meta;
+            // Delete pesan orang lain hanya bisa dieksekusi pipeline yang
+            // botnya admin (meta delete tidak mensyaratkan bot-admin,
+            // plugin yang menolak). Pipeline bukan-admin tidak boleh
+            // mengambil claim/cooldown: pipeline sebelah yang botnya
+            // admin harus tetap bisa eksekusi reaksi yang sama.
+            if react_trigger && meta.name == "delete" && !caller.is_bot_admin {
+                let bisa_sendiri = caller.quoted.as_ref().is_some_and(|q| {
+                    q.from_me
+                        || sama_nomor(&q.sender, &caller.sender)
+                        || sama_nomor(&q.sender, &m.info.source.sender.to_string())
+                });
+                // Pipeline tunggal tidak ada yang dicuri claim-nya:
+                // dispatch seperti biasa supaya plugin membalas
+                // BOT_NOT_ADMIN, bukan diam.
+                if !bisa_sendiri && !self.nomor_bot_lain().is_empty() {
+                    tracing::warn!(
+                        chat = %crate::observability::redaksi_log(&caller.chat),
+                        sender = %crate::observability::redaksi_log(&caller.sender),
+                        "react trigger delete dilewati: bot bukan admin grup"
+                    );
+                    return Ok(Outcome::Denied);
+                }
+            }
             // Nama plugin, bukan command yang diketik user, jadi alias menulis
             // cooldown yang sama.
             let cmd_key = meta.name.as_str();
@@ -1082,8 +1117,42 @@ impl Pipeline {
                 self.ctx.energi_enabled_setting(),
                 self.energi_settings.enabled,
             );
-            let energy =
-                self.charge_energi_store(&caller, meta, &energi, &self.cap_energi_overrides());
+            let overrides = self.cap_energi_overrides();
+            // Claim trigger reaksi diambil PALING AKHIR, setelah
+            // permission/mode, kelayakan delete, cooldown, dan energi
+            // terbukti lolos di pipeline ini. Pipeline yang gagal di
+            // salah satu gate itu tidak boleh mengunci pipeline sebelah
+            // yang sebenarnya bisa eksekusi selama TTL claim.
+            if react_trigger && !self.energi_boleh(&caller, meta, &energi, &overrides) {
+                tracing::warn!(
+                    chat = %crate::observability::redaksi_log(&caller.chat),
+                    command = %meta.name,
+                    "react trigger energi habis, tidak dieksekusi"
+                );
+                return Ok(Outcome::EnergiDenied);
+            }
+            if react_trigger
+                && !klaim_react_trigger(
+                    // Kunci tanpa pereaksi: satu target satu eksekusi,
+                    // dan bentuk LID/PN pereaksi yang beda antar pipeline
+                    // tidak menghasilkan claim ganda.
+                    &format!(
+                        "{}|{}|{}",
+                        caller.chat,
+                        meta.name,
+                        caller.quoted.as_ref().map(|q| q.id.as_str()).unwrap_or("")
+                    ),
+                    now_ms,
+                )
+            {
+                tracing::info!(
+                    chat = %crate::observability::redaksi_log(&caller.chat),
+                    command = %meta.name,
+                    "react trigger sudah diklaim pipeline lain"
+                );
+                return Ok(Outcome::Denied);
+            }
+            let energy = self.charge_energi_store(&caller, meta, &energi, &overrides);
             if !energy.allowed {
                 if react_trigger {
                     tracing::warn!(
